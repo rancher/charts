@@ -89,7 +89,8 @@ check_docker_hub() {
     tar -xzf "$archive" -C "$workdir/$chart-$version"
     echo "Docker Hub: $chart $version"
     # The images are printed on success: only the failures are of interest here.
-    cargueiro check-pushed-dependencies "$workdir/$chart-$version/$chart" --registry docker.io >/dev/null || failed=1
+    # Docker Hub is read without the staging credentials of the environment, which it would refuse.
+    env -u CARGUEIRO_USERNAME -u CARGUEIRO_PASSWORD cargueiro check-pushed-dependencies "$workdir/$chart-$version/$chart" --registry docker.io >/dev/null || failed=1
   done < <(grep -E '^release ' "$plan" || true)
   rm -rf "$workdir"
   return "$failed"
