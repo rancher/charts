@@ -198,7 +198,9 @@ runs:
         for dir in "${dirs[@]}"; do
           echo "${dir}:"
           cargueiro check-pushed-dependencies "$dir" || images_missing=1
-          cargueiro check-pushed-dependencies "$dir" --registry docker.io || images_missing=1
+          # Docker Hub is read without credentials: the ones in the environment are the staging registry's, and cargueiro
+          # sends them to any registry it reads, so Docker Hub would refuse them. Only this command loses them.
+          env -u CARGUEIRO_USERNAME -u CARGUEIRO_PASSWORD cargueiro check-pushed-dependencies "$dir" --registry docker.io || images_missing=1
         done
         echo "::endgroup::"
         [ "$images_missing" = 0 ]
