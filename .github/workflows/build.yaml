@@ -2,7 +2,10 @@
 # Adjust the branch pattern in 'on.pull_request.branches' to match the target branch
 #
 # This workflow keeps vault/checkout steps local (for OIDC context),
-# then delegates all validation logic to the centralized composite action.
+# then delegates all validation logic to the centralized composite actions.
+#
+# Image Verify, CVE Check and Build Validation run as parallel jobs.
+# The "Validate" job at the end is the required status check: it passes when the three pass (or are skipped).
 
 name: Build
 
@@ -13,10 +16,91 @@ on:
       - release-v*
 
 jobs:
-  build:
-    name: Validate
+  image-verify:
+    name: Image Verify
+    # Release branches only run Build Validation.
+    if: startsWith(github.base_ref, 'dev-v')
     runs-on: org-${{ github.repository_owner_id }}-amd64-k8s
     container: ghcr.io/rancher/ci-image/charts:20260618-20
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write  # Required for OIDC authentication with Vault
+      pull-requests: write  # Required for posting the results comment
+    steps:
+      # Docker Hub credentials, to avoid rate limits. Not available for PRs
+      # from forks: the action then runs unauthenticated.
+      - name: Load Secrets from Vault
+        continue-on-error: true
+        uses: rancher-eio/read-vault-secrets@7282bf97898cd1c16c89f837e0bb442e6d384c89 # main
+        with:
+          secrets: |
+            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD ;
+
+      # Sparse, blob-less checkout: only the root files (index.yaml, Makefile) and scripts/.
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+
+      - name: Image Verify
+        timeout-minutes: 15
+        uses: rancher/charts/.github/actions/image-verify@automation-core
+        with:
+          pr_number: ${{ github.event.pull_request.number }}
+          docker_username: ${{ env.DOCKER_USERNAME }}
+          docker_password: ${{ env.DOCKER_PASSWORD }}
+          github_token: ${{ github.token }}
+
+  cve-check:
+    name: CVE Check
+    # Release branches only run Build Validation.
+    if: startsWith(github.base_ref, 'dev-v')
+    runs-on: org-${{ github.repository_owner_id }}-amd64-k8s
+    container: ghcr.io/rancher/ci-image/charts:20260618-20
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write  # Required for OIDC authentication with Vault
+      pull-requests: write  # Required for posting the results comment
+    steps:
+      # Docker Hub credentials, to avoid rate limits. Not available for PRs
+      # from forks: the action then runs unauthenticated.
+      - name: Load Secrets from Vault
+        continue-on-error: true
+        uses: rancher-eio/read-vault-secrets@7282bf97898cd1c16c89f837e0bb442e6d384c89 # main
+        with:
+          secrets: |
+            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD ;
+
+      # Sparse, blob-less checkout: only the root files (index.yaml, Makefile) and scripts/.
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+
+      - name: CVE Check
+        timeout-minutes: 15
+        uses: rancher/charts/.github/actions/cve-check@automation-core
+        with:
+          pr_number: ${{ github.event.pull_request.number }}
+          docker_username: ${{ env.DOCKER_USERNAME }}
+          docker_password: ${{ env.DOCKER_PASSWORD }}
+          github_token: ${{ github.token }}
+
+  build:
+    name: Build Validation
+    runs-on: org-${{ github.repository_owner_id }}-amd64-k8s
+    container: ghcr.io/rancher/ci-image/charts:20260618-20
+    timeout-minutes: 40
     permissions:
       contents: read
       id-token: write  # Required for OIDC authentication with Vault
@@ -150,23 +234,8 @@ jobs:
       # ====================================================================
       # VALIDATION
       # ====================================================================
-      - name: Image Verify
-        if: startsWith(github.base_ref, 'dev-v')
-        uses: rancher/charts/.github/actions/image-verify@automation-core
-        with:
-          pr_number: ${{ github.event.pull_request.number }}
-          docker_username: ${{ steps.secrets.outputs.docker_username }}
-          docker_password: ${{ steps.secrets.outputs.docker_password }}
-          github_token: ${{ github.token }}
-      - name: CVE Check
-        if: startsWith(github.base_ref, 'dev-v')
-        uses: rancher/charts/.github/actions/cve-check@automation-core
-        with:
-          pr_number: ${{ github.event.pull_request.number }}
-          docker_username: ${{ steps.secrets.outputs.docker_username }}
-          docker_password: ${{ steps.secrets.outputs.docker_password }}
-          github_token: ${{ github.token }}
       - name: Build Validation
+        timeout-minutes: 30
         uses: rancher/charts/.github/actions/build@automation-core
         with:
           base_ref: ${{ github.base_ref }}
@@ -176,3 +245,23 @@ jobs:
           docker_password: ${{ steps.secrets.outputs.docker_password }}
           github_token: ${{ github.token }}
 
+  # The required status check. It runs even when a job before it fails, and
+  # passes only if every job passed or was skipped.
+  validate:
+    name: Validate
+    needs: [image-verify, cve-check, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check the results of the jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # Build Validation must pass; the scans are skipped on release branches.
+          if echo "$RESULTS" | jq -e '.build.result != "success" or any(.[]; .result != "success" and .result != "skipped")' > /dev/null; then
+            echo "::error::A validation job did not pass"
+            exit 1
+          fi
