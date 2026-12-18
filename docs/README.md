@@ -65,8 +65,6 @@ registry. `legacy-import` writes them to `staging`, and `legacy-release` to `pro
   overwritten, and is reported.
 - A version that fails does not stop the others. What went through is in the pull
   request, and the run fails at the end.
-- **Merge their pull requests with a merge commit or a rebase, never a squash.** A squash
-  would put every family in one commit.
 - `legacy-release` installs the latest release of `cargueiro`, and its `cargueiro_version`
   input names another one.
 

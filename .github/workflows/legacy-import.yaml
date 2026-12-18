@@ -13,8 +13,7 @@ name: Legacy import
 #
 # It reads release-v2.15 at its latest commit, and it can run again at any time: a
 # family that is done gets no commit, and when nothing is new no pull request is
-# opened. Merge the pull request with a merge commit or a rebase, never a squash,
-# which would put every family in one commit.
+# opened.
 
 on:
   workflow_dispatch:
@@ -110,8 +109,6 @@ jobs:
             echo "Each chart was pushed to the staging registry if it was not there, and its entry is in \`legacy/\`. One commit for each family:"
             echo
             git log --reverse --format='- %s' origin/staging..HEAD
-            echo
-            echo "**Merge it with a merge commit or a rebase, never a squash**: a squash puts every family in one commit."
           } > "$RUNNER_TEMP/body.md"
           gh pr create --base staging --head "$branch" \
             --title "[staging] import the legacy versions" --body-file "$RUNNER_TEMP/body.md"
