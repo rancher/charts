@@ -5,7 +5,7 @@ FROM registry.suse.com/bci/bci-base:latest
 # ============================================================================
 #
 # This image contains all dependencies needed for automation-core propagation:
-# - System tools: git, make, gawk, jq, go
+# - System tools: git, make, gawk, jq, go, file, findutils
 # - GitHub CLI: gh (from releases)
 # - YAML processor: yq (from releases)
 #
@@ -15,7 +15,7 @@ FROM registry.suse.com/bci/bci-base:latest
 
 # Install system dependencies via zypper
 RUN zypper --non-interactive refresh && \
-    zypper --non-interactive install git make gawk jq go && \
+    zypper --non-interactive install git make gawk jq go file findutils && \
     zypper clean --all
 
 # Install gh CLI from GitHub releases
@@ -36,6 +36,8 @@ RUN git --version && \
     make --version && \
     gawk --version && \
     jq --version && \
+    file --version && \
+    find --version && \
     go version && \
     gh --version && \
     yq --version

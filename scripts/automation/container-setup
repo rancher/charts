@@ -122,10 +122,12 @@ start_container() {
     # Step 3: Execute sync script inside container
     log_info "Executing sync for branch: $branch"
 
-    # Capture output while still displaying it
-    local output
-    output=$(docker exec "$container_name" bash /sync.sh "$branch" 2>&1 | tee /dev/tty)
-    local exit_code=$?
+    # Capture output while still displaying it. pipefail is needed: without it the status
+    # is the one of tee, and a sync that failed in the container looks like a success.
+    # The output is shown on stderr, which works with or without a terminal.
+    local output exit_code
+    output=$(set -o pipefail; docker exec "$container_name" bash /sync.sh "$branch" 2>&1 | tee /dev/stderr)
+    exit_code=$?
 
     if [[ $exit_code -ne 0 ]]; then
         log_error "Sync failed for branch: $branch"
@@ -135,6 +137,12 @@ start_container() {
     # Extract PR URL from output
     local pr_url
     pr_url=$(echo "$output" | grep "PROPAGATE_PR_URL=" | cut -d= -f2)
+
+    # A sync that ends without a pull request did not do its work.
+    if [[ -z "$pr_url" ]]; then
+        log_error "Sync of $branch ended without a pull request URL"
+        return 1
+    fi
 
     log_success "Completed: $container_name"
 
