@@ -20,6 +20,15 @@ orig_generated="$(yq -r '.generated' "${ROOT_DIR}/index.yaml")"
 echo "Merging index.yaml entries from production and ${REF_BRANCH}"
 bash ${SCRIPTS}/merge-entries.sh -o "${ROOT_DIR}/index.yaml" "${PREVIOUS_INDEX}" "${PRODUCTION_INDEX}"
 
+if ! git rev-parse "origin/${REF_BRANCH}" 2>/dev/null >&2 ; then
+  git remote set-branches --add origin "${REF_BRANCH}"
+  git fetch --depth=1 origin "${REF_BRANCH}"
+fi
+
+echo "Adding missing chart tarballs to the assets directory"
+bash ${SCRIPTS}/add-missing-chart-tarballs.sh "${ROOT_DIR}/index.yaml" "origin/${REF_BRANCH}"
+git -C "${ROOT_DIR}" add 'assets/*/*.tgz'
+
 # Restore original timestamp before checking for changes
 GENERATED="${orig_generated}" yq -i '.generated = strenv(GENERATED)' index.yaml
 if ! git diff --exit-code index.yaml ; then
