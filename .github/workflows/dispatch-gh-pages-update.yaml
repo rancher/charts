@@ -1,0 +1,31 @@
+name: Dispatch charts.rancher.io Update
+
+on:
+  push:
+    branches:
+      - production
+      - release-v2.15
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    if: github.repository == 'rancher/charts'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger gh-pages index update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TARGET_WORKFLOW: update-gh-pages-index.yaml
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh workflow run "$TARGET_WORKFLOW" \
+             --repo "$REPO" \
+             --ref gh-pages \
+             -f trigger_branch="$REF_NAME" \
+             -f trigger_sha="$SHA" \
+             -f dispatcher_run_url="$RUN_URL"
