@@ -48,7 +48,7 @@ yq '
 # 3a Get a file with all versions per chart
 VERS_DIR="$TMP_DIR/versions"
 mkdir -p "$VERS_DIR"
-yq -s "\"$VERS_DIR/\" + .key + \".yaml\"" '
+yq --security-allow-write-any-path -s "\"$VERS_DIR/\" + .key + \".yaml\"" '
   .entries
   | with_entries(.value |= map(.version | tostring))
   | to_entries[]
