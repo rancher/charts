@@ -35,7 +35,7 @@ while IFS=$'\t' read -r name entries_index version digest url ; do
     elif git -C "${ROOT_DIR}" cat-file -e "${REF_BRANCH}:${asset_subpath}" 2>/dev/null ; then
       echo "${asset_subpath} found in reference branch ${REF_BRANCH}"
       mkdir -p "$(dirname "${dest}")"
-      git -C "${ROOT_DIR}" show "${REF_BRANCH}:${asset_subpath}" > "${dest}"
+      git -C "${ROOT_DIR}" checkout "${REF_BRANCH}" -- "${asset_subpath}"
       restored=$((restored+1))
     else
       echo "cannot find ${asset_subpath} in reference branch ${REF_BRANCH}" >&2
@@ -53,6 +53,7 @@ while IFS=$'\t' read -r name entries_index version digest url ; do
       helm fetch "${url}" -d "${download_dir}" >/dev/null
       mkdir -p "$(dirname "${dest}")"
       mv "${download_dir}"/*.tgz "${dest}"
+      git -C "${ROOT_DIR}" add -- "${asset_subpath}"
 
       rm -rf "${download_dir}"
       downloaded=$((downloaded+1))
