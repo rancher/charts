@@ -1,0 +1,94 @@
+name: Update index.yaml for GitHub pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      trigger_branch:
+        description: Branch that triggered the update
+        required: false
+        default: ""
+        type: string
+      trigger_sha:
+        description: Commit SHA that triggered the update
+        required: false
+        default: ""
+        type: string
+      dispatcher_run_url:
+        description: URL of the dispatcher workflow run
+        required: false
+        default: ""
+        type: string
+
+# Queue runs sequentially so concurrent merges don't race when pushing to gh-pages
+concurrency:
+  group: update-gh-pages-branch
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  update-index:
+    if: github.repository == 'rancher/charts' && github.ref == 'refs/heads/gh-pages'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/rancher/ci-image/node24 # zizmor: ignore[unpinned-images] -- internal image is exempt from this rule
+    permissions:
+      actions: read
+      contents: write
+    steps:
+    - name: Log trigger details to summary
+      if: inputs.dispatcher_run_url != ''
+      env:
+        TRIGGER_BRANCH: ${{ inputs.trigger_branch }}
+        TRIGGER_SHA: ${{ inputs.trigger_sha }}
+        DISPATCHER_RUN_URL: ${{ inputs.dispatcher_run_url }}
+      run: |
+        {
+          echo "### Trigger Metadata"
+          echo "- **Branch:** \`${TRIGGER_BRANCH:-<none>}\`"
+          echo "- **Commit:** \`${TRIGGER_SHA:-<none>}\`"
+          echo "- **Dispatcher run:** ${DISPATCHER_RUN_URL}"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Checkout gh-pages branch
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: gh-pages
+        fetch-depth: 1
+        persist-credentials: true # needed for later git push
+
+    - name: Run update-index.sh
+      run: |
+        bash scripts/update-index.sh
+
+    - name: Commit and push staged changes
+      env:
+        TRIGGER_BRANCH: ${{ inputs.trigger_branch }}
+        TRIGGER_SHA: ${{ inputs.trigger_sha }}
+      run: |
+        if git diff --cached --quiet; then
+          echo "No staged changes in index.yaml or assets/; skipping commit."
+          exit 0
+        fi
+
+        # https://github.com/actions/checkout#push-a-commit-to-a-pr-using-the-built-in-token
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+        if [[ -n "${TRIGGER_BRANCH}" && -n "${TRIGGER_SHA}" ]]; then
+          git commit -m "Update Helm index from ${TRIGGER_BRANCH} (${TRIGGER_SHA:0:7})"
+        else
+          git commit -m "Update Helm index (manual dispatch by ${GITHUB_ACTOR})"
+        fi
+
+        git push origin HEAD:gh-pages
+
+    - name: Notify Slack on Failure
+      if: failure()
+      env:
+        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        curl -X POST -H 'Content-type: application/json' --data "{
+          \"data\": \"charts.rancher.io/index.yaml could not be updated\nWorkflow: ${RUN_URL}\"
+        }" "$SLACK_WEBHOOK_URL"
